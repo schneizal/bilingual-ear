@@ -1,0 +1,5 @@
+{
+  "name": "Bilingual Ear",
+  "description": "Studio-grade Absolute Pitch, Active Singing, Relative Pitch, and Comprehensive Rhythm training web app (PWA) powered by pure Web Audio DSP.",
+  "requestFramePermissions": ["microphone"]
+}
