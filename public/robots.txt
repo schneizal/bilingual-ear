@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://app.bilingual-ear.workers.dev/sitemap.xml
