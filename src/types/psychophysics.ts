@@ -237,6 +237,7 @@ export const OCTAVE_BUCKET_LABELS: Record<OctaveBucket, string> = {
 };
 
 export type AppRoute =
+  | 'home'
   | 'hub'
   | 'block1_calibration'
   | 'block2_drill'

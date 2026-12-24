@@ -1,6 +1,7 @@
 import React from 'react';
 import { User } from '@supabase/supabase-js';
 import {
+  ArrowRight,
   BarChart3,
   ChevronLeft,
   Download,
@@ -59,6 +60,7 @@ import {
   MergeSummary,
   ParsedDataMerge,
 } from './utils/dataBridge';
+import { LandingHome } from './components/LandingHome';
 import { HubHome } from './components/HubHome';
 import { TrainConsole } from './components/TrainConsole';
 import { ResetBreakView } from './components/ResetBreakView';
@@ -79,7 +81,8 @@ interface BeforeInstallPromptEvent extends Event {
 }
 
 const ROUTE_TITLES: Record<AppRoute, string> = {
-  hub: 'Bilingual Ear',
+  home: 'Bilingual Ear',
+  hub: 'Studio',
   block1_calibration: 'Calibration',
   block2_drill: 'Practice Drill',
   block3_reset: 'Ear Reset',
@@ -101,10 +104,10 @@ const ROUTE_TITLES: Record<AppRoute, string> = {
 
 export default function App() {
   const [store, setStore] = React.useState<LabStoreData>(() => loadLabStore());
-  const [route, setRoute] = React.useState<AppRoute>('hub');
-  const routeRef = React.useRef<AppRoute>('hub');
+  const [route, setRoute] = React.useState<AppRoute>('home');
+  const routeRef = React.useRef<AppRoute>('home');
   routeRef.current = route;
-  const routeStackRef = React.useRef<AppRoute[]>(['hub']);
+  const routeStackRef = React.useRef<AppRoute[]>(['home']);
   const [canGoBackInApp, setCanGoBackInApp] = React.useState<boolean>(false);
   const [telemetryFocusSessionId, setTelemetryFocusSessionId] = React.useState<
     string | null
@@ -378,7 +381,7 @@ export default function App() {
   React.useEffect(() => {
     try {
       window.history.replaceState(
-        { route: 'hub', depth: 0, modal: null },
+        { route: 'home', depth: 0, modal: null },
         '',
         window.location.pathname + window.location.search
       );
@@ -401,7 +404,7 @@ export default function App() {
       modalOpenRef.current = activeModal;
 
       const targetRoute: AppRoute =
-        state?.route && state.route in ROUTE_TITLES ? state.route : 'hub';
+        state?.route && state.route in ROUTE_TITLES ? state.route : 'home';
 
       if (targetRoute !== routeRef.current) {
         dspEngine.stopAll(0.015);
@@ -412,7 +415,7 @@ export default function App() {
         const targetDepth =
           typeof state?.depth === 'number' && state.depth >= 0 ? state.depth : 0;
         const trimmed = routeStackRef.current.slice(0, targetDepth + 1);
-        if (trimmed.length === 0) trimmed.push('hub');
+        if (trimmed.length === 0) trimmed.push('home');
         trimmed[trimmed.length - 1] = targetRoute;
         routeStackRef.current = trimmed;
         setCanGoBackInApp(trimmed.length > 1);
@@ -433,13 +436,30 @@ export default function App() {
       setTelemetryFocusSessionId(null);
     }
 
-    if (next === 'hub') {
-      // Return cleanly to Hub root
-      routeStackRef.current = ['hub'];
+    if (next === 'home') {
+      routeStackRef.current = ['home'];
       setCanGoBackInApp(false);
       try {
         window.history.pushState(
-          { route: 'hub', depth: 0, modal: null },
+          { route: 'home', depth: 0, modal: null },
+          '',
+          window.location.pathname + window.location.search
+        );
+      } catch {
+        // ignore
+      }
+      setRoute('home');
+      window.scrollTo({ top: 0, behavior: 'instant' });
+      return;
+    }
+
+    if (next === 'hub') {
+      const nextStack: AppRoute[] = ['home', 'hub'];
+      routeStackRef.current = nextStack;
+      setCanGoBackInApp(true);
+      try {
+        window.history.pushState(
+          { route: 'hub', depth: 1, modal: null },
           '',
           window.location.pathname + window.location.search
         );
@@ -472,12 +492,12 @@ export default function App() {
       window.history.back();
       return;
     }
-    if (routeRef.current !== 'hub') {
+    if (routeRef.current !== 'home') {
       dspEngine.stopAll(0.015);
       rhythmAudio.stopAll();
-      routeStackRef.current = ['hub'];
+      routeStackRef.current = ['home'];
       setCanGoBackInApp(false);
-      setRoute('hub');
+      setRoute('home');
       window.scrollTo({ top: 0, behavior: 'instant' });
     }
   }, []);
@@ -798,7 +818,20 @@ export default function App() {
     [persistStore]
   );
 
-  const isHome = route === 'hub';
+  const isLanding = route === 'home';
+  const isStudioHub = route === 'hub';
+  const totalSessionsCount =
+    store.sessions.length +
+    store.singingSessions.length +
+    store.rpSessions.length +
+    store.rhythmSessions.length;
+
+  const scrollLandingSection = React.useCallback((id: string) => {
+    const el = document.getElementById(id);
+    if (el) {
+      el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  }, []);
 
   const todayActiveMinutes = React.useMemo(
     () =>
@@ -810,14 +843,23 @@ export default function App() {
     [store.sessions, store.singingSessions]
   );
 
+  const prevRoute =
+    routeStackRef.current.length > 1
+      ? routeStackRef.current[routeStackRef.current.length - 2]
+      : 'home';
+
   return (
     <div className="min-h-screen text-zinc-900 dark:text-[#EDEDEA] flex flex-col transition-colors">
       {/* Seamless Open Top Navigation */}
       <header className="sticky top-0 z-30 bg-[#F8F7F4]/85 dark:bg-[#111214]/85 backdrop-blur-md">
-        <div className="mx-auto max-w-6xl px-4 sm:px-8 h-16 flex items-center justify-between gap-2 sm:gap-4 border-b border-zinc-900/[0.07] dark:border-white/[0.07]">
-          {/* Left Zone: Brand on Hub or Home back link */}
-          <div className="flex items-center gap-2 shrink-0 sm:min-w-[120px]">
-            {isHome ? (
+        <div
+          className={`mx-auto ${
+            isLanding ? 'max-w-5xl' : 'max-w-6xl'
+          } px-4 sm:px-8 h-16 flex items-center justify-between gap-2 sm:gap-4 border-b border-zinc-900/[0.07] dark:border-white/[0.07]`}
+        >
+          {/* Left Zone: Brand on Home/Hub or Back button on inner views */}
+          <div className="flex items-center gap-2 shrink-0 sm:min-w-[140px]">
+            {isLanding ? (
               <span className="inline-flex items-center gap-2.5 text-lg font-bold tracking-tight text-zinc-900 dark:text-[#EDEDEA] whitespace-nowrap">
                 <img
                   src="/icons/icon-192.png"
@@ -826,6 +868,20 @@ export default function App() {
                 />
                 <span>Bilingual Ear</span>
               </span>
+            ) : isStudioHub ? (
+              <button
+                type="button"
+                onClick={() => navigateTo('home')}
+                title="Back to Home overview"
+                className="inline-flex items-center gap-2.5 text-lg font-bold tracking-tight text-zinc-900 dark:text-[#EDEDEA] hover:opacity-80 transition-opacity whitespace-nowrap cursor-pointer"
+              >
+                <img
+                  src="/icons/icon-192.png"
+                  alt=""
+                  className="w-7 h-7 rounded-lg shrink-0"
+                />
+                <span>Bilingual Ear</span>
+              </button>
             ) : (
               <button
                 type="button"
@@ -835,150 +891,232 @@ export default function App() {
               >
                 <ChevronLeft className="w-4 h-4" />
                 <span className="hidden sm:inline">
-                  {canGoBackInApp &&
-                  routeStackRef.current.length > 2 &&
-                  routeStackRef.current[routeStackRef.current.length - 2] !== 'hub'
-                    ? 'Back'
-                    : 'Home'}
+                  {canGoBackInApp && prevRoute === 'hub'
+                    ? 'Studio'
+                    : canGoBackInApp && prevRoute === 'home'
+                      ? 'Home'
+                      : 'Back'}
                 </span>
               </button>
             )}
           </div>
 
-          {/* Center Zone: Clean Short View Title */}
+          {/* Center Zone: Clean section anchors on Home, or active view title inside Studio */}
           <div className="min-w-0 flex-1 text-left sm:text-center truncate">
-            {!isHome && (
-              <span className="text-sm sm:text-base font-semibold text-zinc-900 dark:text-[#EDEDEA] truncate">
-                {ROUTE_TITLES[route]}
-              </span>
+            {isLanding ? (
+              <nav
+                aria-label="Page sections"
+                className="hidden md:inline-flex items-center gap-7 text-xs font-medium text-zinc-500 dark:text-zinc-400"
+              >
+                <button
+                  type="button"
+                  onClick={() => scrollLandingSection('concept')}
+                  className="hover:text-zinc-900 dark:hover:text-white transition-colors cursor-pointer"
+                >
+                  Concept
+                </button>
+                <button
+                  type="button"
+                  onClick={() => scrollLandingSection('labs')}
+                  className="hover:text-zinc-900 dark:hover:text-white transition-colors cursor-pointer"
+                >
+                  Labs
+                </button>
+                <button
+                  type="button"
+                  onClick={() => scrollLandingSection('method')}
+                  className="hover:text-zinc-900 dark:hover:text-white transition-colors cursor-pointer"
+                >
+                  Method
+                </button>
+              </nav>
+            ) : (
+              !isStudioHub && (
+                <span className="text-sm sm:text-base font-semibold text-zinc-900 dark:text-[#EDEDEA] truncate">
+                  {ROUTE_TITLES[route]}
+                </span>
+              )
             )}
           </div>
 
-          {/* Right Zone: Loading indicator + 1-Tap Dark/Light Toggle + Stats + Settings + Account */}
-          <div className="flex items-center justify-end gap-0.5 sm:gap-1 shrink-0 sm:min-w-[120px]">
-            {store.settings.audioEngineMode === 'sampled' && loadStatus.isLoading && (
-              <span className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs text-zinc-500 dark:text-zinc-400 whitespace-nowrap">
-                <Loader2 className="w-3 h-3 animate-spin" />
-                Loading…
-              </span>
-            )}
-            <button
-              type="button"
-              onClick={() =>
-                handleUpdateSettings({
-                  theme: store.settings.theme === 'dark' ? 'light' : 'dark',
-                })
-              }
-              aria-label={
-                store.settings.theme === 'dark'
-                  ? 'Switch to light mode'
-                  : 'Switch to dark mode'
-              }
-              title={store.settings.theme === 'dark' ? 'Light mode' : 'Dark mode'}
-              className="w-9 h-9 inline-flex items-center justify-center rounded-full text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white hover:bg-zinc-900/[0.05] dark:hover:bg-white/[0.06] transition-colors cursor-pointer"
-            >
-              {store.settings.theme === 'dark' ? (
-                <Sun className="w-4 h-4" />
-              ) : (
-                <Moon className="w-4 h-4" />
-              )}
-            </button>
-            <button
-              type="button"
-              onClick={() =>
-                route === 'ai_coach' ? handleBack() : navigateTo('ai_coach')
-              }
-              aria-label="AI Coach"
-              title="AI Coach"
-              className={`w-9 h-9 inline-flex items-center justify-center rounded-full transition-colors cursor-pointer ${
-                route === 'ai_coach'
-                  ? 'bg-zinc-900 dark:bg-[#EDEDEA] text-white dark:text-[#111214]'
-                  : 'text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white hover:bg-zinc-900/[0.05] dark:hover:bg-white/[0.06]'
-              }`}
-            >
-              <Sparkles className="w-4 h-4" />
-            </button>
-            <button
-              type="button"
-              onClick={() =>
-                route === 'telemetry' ? handleBack() : navigateTo('telemetry')
-              }
-              aria-label="Stats"
-              title="Stats"
-              className={`w-9 h-9 inline-flex items-center justify-center rounded-full transition-colors cursor-pointer ${
-                route === 'telemetry'
-                  ? 'bg-zinc-900 dark:bg-[#EDEDEA] text-white dark:text-[#111214]'
-                  : 'text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white hover:bg-zinc-900/[0.05] dark:hover:bg-white/[0.06]'
-              }`}
-            >
-              <BarChart3 className="w-4 h-4" />
-            </button>
-            <button
-              type="button"
-              onClick={() =>
-                route === 'settings' ? handleBack() : navigateTo('settings')
-              }
-              aria-label="Settings"
-              title="Settings"
-              className={`w-9 h-9 inline-flex items-center justify-center rounded-full transition-colors cursor-pointer ${
-                route === 'settings'
-                  ? 'bg-zinc-900 dark:bg-[#EDEDEA] text-white dark:text-[#111214]'
-                  : 'text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white hover:bg-zinc-900/[0.05] dark:hover:bg-white/[0.06]'
-              }`}
-            >
-              <Settings className="w-4 h-4" />
-            </button>
-            {!isStandalone && (deferredInstallPrompt || isIosSafari) && (
+          {/* Right Zone: Minimalist CTA on Home, full studio controls inside Studio */}
+          {isLanding ? (
+            <div className="flex items-center justify-end gap-1.5 sm:gap-2 shrink-0">
               <button
                 type="button"
-                onClick={() => void handleInstallClick()}
-                aria-label="Install app"
-                title="Install app"
-                className="ml-1 inline-flex items-center gap-1.5 h-9 px-3 rounded-full text-xs font-medium text-zinc-600 dark:text-zinc-300 hover:text-zinc-900 dark:hover:text-white hover:bg-zinc-900/[0.05] dark:hover:bg-white/[0.06] transition-colors cursor-pointer whitespace-nowrap"
+                onClick={() =>
+                  handleUpdateSettings({
+                    theme: store.settings.theme === 'dark' ? 'light' : 'dark',
+                  })
+                }
+                aria-label={
+                  store.settings.theme === 'dark'
+                    ? 'Switch to light mode'
+                    : 'Switch to dark mode'
+                }
+                title={store.settings.theme === 'dark' ? 'Light mode' : 'Dark mode'}
+                className="w-9 h-9 inline-flex items-center justify-center rounded-full text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white hover:bg-zinc-900/[0.05] dark:hover:bg-white/[0.06] transition-colors cursor-pointer"
               >
-                <Download className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">Install</span>
+                {store.settings.theme === 'dark' ? (
+                  <Sun className="w-4 h-4" />
+                ) : (
+                  <Moon className="w-4 h-4" />
+                )}
               </button>
-            )}
-            <button
-              type="button"
-              onClick={() => openModalWithHistory('account')}
-              aria-label={authUser ? 'Account' : 'Sign in'}
-              title={authUser ? displayName || authUser.email || 'Account' : 'Sign in (optional)'}
-              className={`ml-1 inline-flex items-center gap-1.5 h-9 px-3 rounded-full text-xs font-medium transition-colors cursor-pointer whitespace-nowrap ${
-                authUser
-                  ? 'bg-zinc-900/[0.06] dark:bg-white/[0.08] text-zinc-900 dark:text-white hover:bg-zinc-900/[0.1] dark:hover:bg-white/[0.12]'
-                  : 'text-zinc-600 dark:text-zinc-300 hover:text-zinc-900 dark:hover:text-white hover:bg-zinc-900/[0.05] dark:hover:bg-white/[0.06]'
-              }`}
-            >
-              {authUser ? (
-                <>
-                  {syncStatus === 'syncing' ? (
-                    <Loader2 className="w-3 h-3 animate-spin text-zinc-500" />
-                  ) : (
-                    <span
-                      className={`w-1.5 h-1.5 rounded-full ${
-                        syncStatus === 'error' ? 'bg-rose-500' : 'bg-emerald-500'
-                      }`}
-                    />
-                  )}
-                  <span className="max-w-[90px] truncate">
-                    {displayName || authUser.email?.split('@')[0] || 'Account'}
-                  </span>
-                </>
-              ) : (
-                <>
-                  <UserIcon className="w-3.5 h-3.5" />
-                  <span className="hidden sm:inline">Sign in</span>
-                </>
+              {!isStandalone && (deferredInstallPrompt || isIosSafari) && (
+                <button
+                  type="button"
+                  onClick={() => void handleInstallClick()}
+                  aria-label="Install app"
+                  title="Install app"
+                  className="hidden sm:inline-flex items-center gap-1.5 h-9 px-3 rounded-full text-xs font-medium text-zinc-600 dark:text-zinc-300 hover:text-zinc-900 dark:hover:text-white hover:bg-zinc-900/[0.05] dark:hover:bg-white/[0.06] transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>Install</span>
+                </button>
               )}
-            </button>
-          </div>
+              <button
+                type="button"
+                onClick={() => navigateTo('hub')}
+                className="inline-flex items-center gap-1.5 h-9 px-4 rounded-full text-xs font-semibold bg-zinc-900 dark:bg-[#EDEDEA] text-white dark:text-[#111214] hover:opacity-90 transition-opacity cursor-pointer whitespace-nowrap"
+              >
+                <span>Open Studio</span>
+                <ArrowRight className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          ) : (
+            <div className="flex items-center justify-end gap-0.5 sm:gap-1 shrink-0 sm:min-w-[120px]">
+              {store.settings.audioEngineMode === 'sampled' && loadStatus.isLoading && (
+                <span className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs text-zinc-500 dark:text-zinc-400 whitespace-nowrap">
+                  <Loader2 className="w-3 h-3 animate-spin" />
+                  Loading…
+                </span>
+              )}
+              <button
+                type="button"
+                onClick={() =>
+                  handleUpdateSettings({
+                    theme: store.settings.theme === 'dark' ? 'light' : 'dark',
+                  })
+                }
+                aria-label={
+                  store.settings.theme === 'dark'
+                    ? 'Switch to light mode'
+                    : 'Switch to dark mode'
+                }
+                title={store.settings.theme === 'dark' ? 'Light mode' : 'Dark mode'}
+                className="w-9 h-9 inline-flex items-center justify-center rounded-full text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white hover:bg-zinc-900/[0.05] dark:hover:bg-white/[0.06] transition-colors cursor-pointer"
+              >
+                {store.settings.theme === 'dark' ? (
+                  <Sun className="w-4 h-4" />
+                ) : (
+                  <Moon className="w-4 h-4" />
+                )}
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  route === 'ai_coach' ? handleBack() : navigateTo('ai_coach')
+                }
+                aria-label="AI Coach"
+                title="AI Coach"
+                className={`w-9 h-9 inline-flex items-center justify-center rounded-full transition-colors cursor-pointer ${
+                  route === 'ai_coach'
+                    ? 'bg-zinc-900 dark:bg-[#EDEDEA] text-white dark:text-[#111214]'
+                    : 'text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white hover:bg-zinc-900/[0.05] dark:hover:bg-white/[0.06]'
+                }`}
+              >
+                <Sparkles className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  route === 'telemetry' ? handleBack() : navigateTo('telemetry')
+                }
+                aria-label="Stats"
+                title="Stats"
+                className={`w-9 h-9 inline-flex items-center justify-center rounded-full transition-colors cursor-pointer ${
+                  route === 'telemetry'
+                    ? 'bg-zinc-900 dark:bg-[#EDEDEA] text-white dark:text-[#111214]'
+                    : 'text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white hover:bg-zinc-900/[0.05] dark:hover:bg-white/[0.06]'
+                }`}
+              >
+                <BarChart3 className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  route === 'settings' ? handleBack() : navigateTo('settings')
+                }
+                aria-label="Settings"
+                title="Settings"
+                className={`w-9 h-9 inline-flex items-center justify-center rounded-full transition-colors cursor-pointer ${
+                  route === 'settings'
+                    ? 'bg-zinc-900 dark:bg-[#EDEDEA] text-white dark:text-[#111214]'
+                    : 'text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white hover:bg-zinc-900/[0.05] dark:hover:bg-white/[0.06]'
+                }`}
+              >
+                <Settings className="w-4 h-4" />
+              </button>
+              {!isStandalone && (deferredInstallPrompt || isIosSafari) && (
+                <button
+                  type="button"
+                  onClick={() => void handleInstallClick()}
+                  aria-label="Install app"
+                  title="Install app"
+                  className="ml-1 inline-flex items-center gap-1.5 h-9 px-3 rounded-full text-xs font-medium text-zinc-600 dark:text-zinc-300 hover:text-zinc-900 dark:hover:text-white hover:bg-zinc-900/[0.05] dark:hover:bg-white/[0.06] transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span className="hidden sm:inline">Install</span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => openModalWithHistory('account')}
+                aria-label={authUser ? 'Account' : 'Sign in'}
+                title={authUser ? displayName || authUser.email || 'Account' : 'Sign in (optional)'}
+                className={`ml-1 inline-flex items-center gap-1.5 h-9 px-3 rounded-full text-xs font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                  authUser
+                    ? 'bg-zinc-900/[0.06] dark:bg-white/[0.08] text-zinc-900 dark:text-white hover:bg-zinc-900/[0.1] dark:hover:bg-white/[0.12]'
+                    : 'text-zinc-600 dark:text-zinc-300 hover:text-zinc-900 dark:hover:text-white hover:bg-zinc-900/[0.05] dark:hover:bg-white/[0.06]'
+                }`}
+              >
+                {authUser ? (
+                  <>
+                    {syncStatus === 'syncing' ? (
+                      <Loader2 className="w-3 h-3 animate-spin text-zinc-500" />
+                    ) : (
+                      <span
+                        className={`w-1.5 h-1.5 rounded-full ${
+                          syncStatus === 'error' ? 'bg-rose-500' : 'bg-emerald-500'
+                        }`}
+                      />
+                    )}
+                    <span className="max-w-[90px] truncate">
+                      {displayName || authUser.email?.split('@')[0] || 'Account'}
+                    </span>
+                  </>
+                ) : (
+                  <>
+                    <UserIcon className="w-3.5 h-3.5" />
+                    <span className="hidden sm:inline">Sign in</span>
+                  </>
+                )}
+              </button>
+            </div>
+          )}
         </div>
       </header>
 
       {/* Main Active Route */}
       <main className="flex-1 pb-10">
+        {route === 'home' && (
+          <LandingHome
+            totalSessions={totalSessionsCount}
+            onNavigate={navigateTo}
+          />
+        )}
+
         {route === 'hub' && (
           <HubHome
             settings={store.settings}
