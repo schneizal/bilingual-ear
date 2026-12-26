@@ -2,7 +2,7 @@
   "name": "Bilingual Ear",
   "short_name": "Bilingual Ear",
   "description": "Absolute Pitch & Relative Pitch ear training studio.",
-  "start_url": "/",
+  "start_url": "/?mode=app",
   "scope": "/",
   "display": "standalone",
   "orientation": "any",

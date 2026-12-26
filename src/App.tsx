@@ -102,12 +102,30 @@ const ROUTE_TITLES: Record<AppRoute, string> = {
   protocol: 'Sound Test',
 };
 
+function detectStandaloneApp(): boolean {
+  if (typeof window === 'undefined') return false;
+  const params = new URLSearchParams(window.location.search);
+  if (params.get('mode') === 'app') return true;
+  return (
+    window.matchMedia('(display-mode: standalone)').matches ||
+    window.matchMedia('(display-mode: fullscreen)').matches ||
+    window.matchMedia('(display-mode: minimal-ui)').matches ||
+    (window.navigator as Navigator & { standalone?: boolean }).standalone === true
+  );
+}
+
 export default function App() {
   const [store, setStore] = React.useState<LabStoreData>(() => loadLabStore());
-  const [route, setRoute] = React.useState<AppRoute>('home');
-  const routeRef = React.useRef<AppRoute>('home');
+  const [isStandalone, setIsStandalone] = React.useState<boolean>(() =>
+    detectStandaloneApp()
+  );
+  const isStandaloneRef = React.useRef<boolean>(isStandalone);
+  isStandaloneRef.current = isStandalone;
+  const initialRoot: AppRoute = isStandalone ? 'hub' : 'home';
+  const [route, setRoute] = React.useState<AppRoute>(initialRoot);
+  const routeRef = React.useRef<AppRoute>(initialRoot);
   routeRef.current = route;
-  const routeStackRef = React.useRef<AppRoute[]>(['home']);
+  const routeStackRef = React.useRef<AppRoute[]>([initialRoot]);
   const [canGoBackInApp, setCanGoBackInApp] = React.useState<boolean>(false);
   const [telemetryFocusSessionId, setTelemetryFocusSessionId] = React.useState<
     string | null
@@ -130,13 +148,8 @@ export default function App() {
   // 1-Tap PWA Install state (Chrome/Android/Edge beforeinstallprompt + iOS Safari fallback)
   const [deferredInstallPrompt, setDeferredInstallPrompt] =
     React.useState<BeforeInstallPromptEvent | null>(null);
-  const [isStandalone, setIsStandalone] = React.useState<boolean>(() => {
-    if (typeof window === 'undefined') return false;
-    return (
-      window.matchMedia('(display-mode: standalone)').matches ||
-      (window.navigator as Navigator & { standalone?: boolean }).standalone === true
-    );
-  });
+  const [isInstalledInBrowser, setIsInstalledInBrowser] =
+    React.useState<boolean>(false);
   const [isIosSafari] = React.useState<boolean>(() => {
     if (typeof window === 'undefined') return false;
     const ua = window.navigator.userAgent;
@@ -153,14 +166,30 @@ export default function App() {
     };
     const onAppInstalled = () => {
       setDeferredInstallPrompt(null);
-      setIsStandalone(true);
+      setIsInstalledInBrowser(true);
       setIosInstallOpen(false);
+    };
+    const mql = window.matchMedia('(display-mode: standalone)');
+    const onDisplayModeChange = () => {
+      const standaloneNow = detectStandaloneApp();
+      setIsStandalone(standaloneNow);
+      if (standaloneNow && routeRef.current === 'home') {
+        routeStackRef.current = ['hub'];
+        setCanGoBackInApp(false);
+        setRoute('hub');
+      }
     };
     window.addEventListener('beforeinstallprompt', onBeforeInstall);
     window.addEventListener('appinstalled', onAppInstalled);
+    if (typeof mql.addEventListener === 'function') {
+      mql.addEventListener('change', onDisplayModeChange);
+    }
     return () => {
       window.removeEventListener('beforeinstallprompt', onBeforeInstall);
       window.removeEventListener('appinstalled', onAppInstalled);
+      if (typeof mql.removeEventListener === 'function') {
+        mql.removeEventListener('change', onDisplayModeChange);
+      }
     };
   }, []);
 
@@ -379,9 +408,10 @@ export default function App() {
 
   // Sync Browser History API so Android/browser Back navigates to the previous page instead of exiting the app
   React.useEffect(() => {
+    const initialRootRoute: AppRoute = isStandaloneRef.current ? 'hub' : 'home';
     try {
       window.history.replaceState(
-        { route: 'home', depth: 0, modal: null },
+        { route: initialRootRoute, depth: 0, modal: null },
         '',
         window.location.pathname + window.location.search
       );
@@ -403,8 +433,12 @@ export default function App() {
       if (activeModal !== 'ios_install') setIosInstallOpen(false);
       modalOpenRef.current = activeModal;
 
-      const targetRoute: AppRoute =
-        state?.route && state.route in ROUTE_TITLES ? state.route : 'home';
+      const rootRoute: AppRoute = isStandaloneRef.current ? 'hub' : 'home';
+      let targetRoute: AppRoute =
+        state?.route && state.route in ROUTE_TITLES ? state.route : rootRoute;
+      if (isStandaloneRef.current && targetRoute === 'home') {
+        targetRoute = 'hub';
+      }
 
       if (targetRoute !== routeRef.current) {
         dspEngine.stopAll(0.015);
@@ -415,7 +449,7 @@ export default function App() {
         const targetDepth =
           typeof state?.depth === 'number' && state.depth >= 0 ? state.depth : 0;
         const trimmed = routeStackRef.current.slice(0, targetDepth + 1);
-        if (trimmed.length === 0) trimmed.push('home');
+        if (trimmed.length === 0) trimmed.push(rootRoute);
         trimmed[trimmed.length - 1] = targetRoute;
         routeStackRef.current = trimmed;
         setCanGoBackInApp(trimmed.length > 1);
@@ -428,7 +462,9 @@ export default function App() {
     return () => window.removeEventListener('popstate', onPopState);
   }, []);
 
-  const navigateTo = React.useCallback((next: AppRoute) => {
+  const navigateTo = React.useCallback((rawNext: AppRoute) => {
+    const standalone = isStandaloneRef.current;
+    const next: AppRoute = standalone && rawNext === 'home' ? 'hub' : rawNext;
     if (next === routeRef.current) return;
     dspEngine.stopAll(0.015);
     rhythmAudio.stopAll();
@@ -454,17 +490,30 @@ export default function App() {
     }
 
     if (next === 'hub') {
-      const nextStack: AppRoute[] = ['home', 'hub'];
-      routeStackRef.current = nextStack;
-      setCanGoBackInApp(true);
-      try {
-        window.history.pushState(
-          { route: 'hub', depth: 1, modal: null },
-          '',
-          window.location.pathname + window.location.search
-        );
-      } catch {
-        // ignore
+      if (standalone) {
+        routeStackRef.current = ['hub'];
+        setCanGoBackInApp(false);
+        try {
+          window.history.pushState(
+            { route: 'hub', depth: 0, modal: null },
+            '',
+            window.location.pathname + window.location.search
+          );
+        } catch {
+          // ignore
+        }
+      } else {
+        routeStackRef.current = ['home', 'hub'];
+        setCanGoBackInApp(true);
+        try {
+          window.history.pushState(
+            { route: 'hub', depth: 1, modal: null },
+            '',
+            window.location.pathname + window.location.search
+          );
+        } catch {
+          // ignore
+        }
       }
       setRoute('hub');
       window.scrollTo({ top: 0, behavior: 'instant' });
@@ -492,12 +541,13 @@ export default function App() {
       window.history.back();
       return;
     }
-    if (routeRef.current !== 'home') {
+    const rootRoute: AppRoute = isStandaloneRef.current ? 'hub' : 'home';
+    if (routeRef.current !== rootRoute) {
       dspEngine.stopAll(0.015);
       rhythmAudio.stopAll();
-      routeStackRef.current = ['home'];
+      routeStackRef.current = [rootRoute];
       setCanGoBackInApp(false);
-      setRoute('home');
+      setRoute(rootRoute);
       window.scrollTo({ top: 0, behavior: 'instant' });
     }
   }, []);
@@ -818,8 +868,10 @@ export default function App() {
     [persistStore]
   );
 
-  const isLanding = route === 'home';
+  const isLanding = !isStandalone && route === 'home';
   const isStudioHub = route === 'hub';
+  const showInstallButton =
+    !isStandalone && !isInstalledInBrowser && (deferredInstallPrompt || isIosSafari);
   const totalSessionsCount =
     store.sessions.length +
     store.singingSessions.length +
@@ -846,7 +898,9 @@ export default function App() {
   const prevRoute =
     routeStackRef.current.length > 1
       ? routeStackRef.current[routeStackRef.current.length - 2]
-      : 'home';
+      : isStandalone
+        ? 'hub'
+        : 'home';
 
   return (
     <div className="min-h-screen text-zinc-900 dark:text-[#EDEDEA] flex flex-col transition-colors">
@@ -859,7 +913,7 @@ export default function App() {
         >
           {/* Left Zone: Brand on Home/Hub or Back button on inner views */}
           <div className="flex items-center gap-2 shrink-0 sm:min-w-[140px]">
-            {isLanding ? (
+            {isLanding || (isStudioHub && isStandalone) ? (
               <span className="inline-flex items-center gap-2.5 text-lg font-bold tracking-tight text-zinc-900 dark:text-[#EDEDEA] whitespace-nowrap">
                 <img
                   src="/icons/icon-192.png"
@@ -891,11 +945,15 @@ export default function App() {
               >
                 <ChevronLeft className="w-4 h-4" />
                 <span className="hidden sm:inline">
-                  {canGoBackInApp && prevRoute === 'hub'
-                    ? 'Studio'
-                    : canGoBackInApp && prevRoute === 'home'
-                      ? 'Home'
-                      : 'Back'}
+                  {isStandalone
+                    ? canGoBackInApp && prevRoute !== 'hub'
+                      ? 'Back'
+                      : 'Home'
+                    : canGoBackInApp && prevRoute === 'hub'
+                      ? 'Studio'
+                      : canGoBackInApp && prevRoute === 'home'
+                        ? 'Home'
+                        : 'Back'}
                 </span>
               </button>
             )}
@@ -963,7 +1021,7 @@ export default function App() {
                   <Moon className="w-4 h-4" />
                 )}
               </button>
-              {!isStandalone && (deferredInstallPrompt || isIosSafari) && (
+              {showInstallButton && (
                 <button
                   type="button"
                   onClick={() => void handleInstallClick()}
@@ -1058,7 +1116,7 @@ export default function App() {
               >
                 <Settings className="w-4 h-4" />
               </button>
-              {!isStandalone && (deferredInstallPrompt || isIosSafari) && (
+              {showInstallButton && (
                 <button
                   type="button"
                   onClick={() => void handleInstallClick()}
@@ -1110,20 +1168,21 @@ export default function App() {
 
       {/* Main Active Route */}
       <main className="flex-1 pb-10">
-        {route === 'home' && (
+        {isLanding && (
           <LandingHome
             totalSessions={totalSessionsCount}
             onNavigate={navigateTo}
           />
         )}
 
-        {route === 'hub' && (
+        {(route === 'hub' || (isStandalone && route === 'home')) && (
           <HubHome
             settings={store.settings}
             sessions={store.sessions}
             singingSessions={store.singingSessions}
             rpSessions={store.rpSessions}
             rhythmSessions={store.rhythmSessions}
+            showOverviewButton={!isStandalone}
             onNavigate={navigateTo}
           />
         )}

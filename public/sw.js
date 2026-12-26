@@ -2,7 +2,7 @@
 // Caches the app shell and local studio soundpacks for instant offline Morning Cold-Boot,
 // while strictly bypassing Supabase auth/database API traffic.
 
-const CACHE_NAME = 'bilingual-ear-v8';
+const CACHE_NAME = 'bilingual-ear-v9';
 const APP_SHELL = [
   '/',
   '/index.html',
